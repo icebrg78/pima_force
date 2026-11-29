@@ -2,7 +2,11 @@
 > Adds, from the same SIA/ADM-CID connection (no extra port or panel setting):
 > - `alarm_control_panel.pima_force_<port>_panel` (read-only): `disarmed` / `armed_home` / `armed_away`,
 >   `pending` while an entry delay runs (CID 138), `triggered` on alarms (CID 1xx).
->   Attributes: `armed_mode` (kept through pending/triggered), `user`, `partition`, `trigger_zone`, `trigger_code`.
+>   Attributes: `armed_mode` (kept through pending/triggered), `user`, `partition`, `trigger_zone`, `trigger_code`,
+>   `bypassed_zones` (CID 570–574; cleared on disarm).
+> - `sensor.pima_force_<port>_troubles`: number of active troubles (CID 3xx such as 301 AC loss, 302 low battery,
+>   350 communication, 384 RF low battery, plus tamper 137/144/145), restored on restart. Attributes: `troubles`
+>   (code, name, zone/user, since) and `last_test_report` (CID 602 periodic test).
 > - `sensor.pima_force_<port>_last_event`, e.g. `3441 01 015`, with the panel output states (CID 770) in `outputs`.
 > - Zone handling (CID 760) is unchanged. Install from HACS as a custom repository; releases are tagged `vX.Y.Z-icepro.N`.
 

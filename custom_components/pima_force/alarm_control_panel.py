@@ -14,6 +14,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import (
     ATTR_ARMED_MODE,
+    ATTR_BYPASSED_ZONES,
     ATTR_PARTITION,
     ATTR_TRIGGER_CODE,
     ATTR_TRIGGER_ZONE,
@@ -80,4 +81,5 @@ class PimaForcePanel(PimaForceEntity, AlarmControlPanelEntity, RestoreEntity):
             ATTR_PARTITION: system.partition,
             ATTR_TRIGGER_ZONE: system.trigger_zone,
             ATTR_TRIGGER_CODE: system.trigger_code,
+            ATTR_BYPASSED_ZONES: sorted(system.bypassed_zones),
         }

@@ -55,3 +55,55 @@ ATTR_LAST_EVENT_QUALIFIER: Final = "qualifier"
 ATTR_LAST_EVENT_RI: Final = "ri"
 ATTR_LAST_EVENT_TIME: Final = "time"
 ATTR_OUTPUTS: Final = "outputs"
+
+# Troubles: Contact ID 3xx (system/peripheral/communication/sensor troubles) and
+# tamper codes. Qualifier "1" starts a trouble, "3" restores it. Codes that the
+# panel reports as one-off events (no restore ever follows) are not tracked.
+ADM_CID_TROUBLE_CODE_MIN: Final = 300
+ADM_CID_TROUBLE_CODE_MAX: Final = 399
+ADM_CID_TAMPER_CODES: Final = frozenset({"137", "144", "145"})
+ADM_CID_EVENT_ONLY_CODES: Final = frozenset({"305", "306", "313", "354"})
+ADM_CID_TROUBLE_NAMES: Final[dict[str, str]] = {
+    "137": "Tamper",
+    "144": "Sensor tamper",
+    "145": "Expansion module tamper",
+    "300": "System trouble",
+    "301": "AC power loss",
+    "302": "Low system battery",
+    "303": "RAM checksum bad",
+    "304": "ROM checksum bad",
+    "307": "Self-test failure",
+    "308": "System shutdown",
+    "309": "Battery test failure",
+    "310": "Ground fault",
+    "311": "Battery missing",
+    "312": "Power supply overcurrent",
+    "320": "Sounder/relay trouble",
+    "321": "Bell 1 trouble",
+    "322": "Bell 2 trouble",
+    "330": "System peripheral trouble",
+    "333": "Expansion module failure",
+    "337": "Expansion module DC loss",
+    "338": "Expansion module low battery",
+    "344": "RF jamming",
+    "350": "Communication trouble",
+    "351": "Telco 1 fault",
+    "352": "Telco 2 fault",
+    "355": "Loss of radio supervision",
+    "373": "Fire loop trouble",
+    "380": "Sensor trouble",
+    "381": "Loss of RF supervision",
+    "383": "Sensor tamper",
+    "384": "RF low battery",
+}
+# Zone bypass: 570-574, qualifier "1" bypassed, "3" bypass removed.
+ADM_CID_BYPASS_CODES: Final = frozenset({"570", "571", "572", "573", "574"})
+ADM_CID_PERIODIC_TEST_CODES: Final = frozenset({"602", "603"})
+
+ATTR_TROUBLES: Final = "troubles"
+ATTR_TROUBLE_CODE: Final = "code"
+ATTR_TROUBLE_NAME: Final = "name"
+ATTR_TROUBLE_RI: Final = "ri"
+ATTR_TROUBLE_SINCE: Final = "since"
+ATTR_BYPASSED_ZONES: Final = "bypassed_zones"
+ATTR_LAST_TEST_REPORT: Final = "last_test_report"

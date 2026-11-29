@@ -18,18 +18,29 @@ from .const import (
     ADM_CID_ALARM_CODE_MAX,
     ADM_CID_ALARM_CODE_MIN,
     ADM_CID_AWAY_ARM_CODES,
+    ADM_CID_BYPASS_CODES,
     ADM_CID_CANCEL_CODE,
     ADM_CID_ENTRY_DELAY_CODE,
+    ADM_CID_EVENT_ONLY_CODES,
     ADM_CID_EVENT_QUALIFIER_CLOSE,
     ADM_CID_EVENT_QUALIFIER_OPEN,
     ADM_CID_HOME_ARM_CODES,
     ADM_CID_PARTIAL_ARM_CODE,
+    ADM_CID_PERIODIC_TEST_CODES,
     ADM_CID_PIMA_OUTPUT_STATUS_CODE,
+    ADM_CID_TAMPER_CODES,
+    ADM_CID_TROUBLE_CODE_MAX,
+    ADM_CID_TROUBLE_CODE_MIN,
+    ADM_CID_TROUBLE_NAMES,
     ATTR_LAST_EVENT_CODE,
     ATTR_LAST_EVENT_QUALIFIER,
     ATTR_LAST_EVENT_RI,
     ATTR_LAST_EVENT_TIME,
     ATTR_PARTITION,
+    ATTR_TROUBLE_CODE,
+    ATTR_TROUBLE_NAME,
+    ATTR_TROUBLE_RI,
+    ATTR_TROUBLE_SINCE,
     LOGGER,
 )
 
@@ -49,6 +60,16 @@ def _is_alarm_code(code: str) -> bool:
     )
 
 
+def _is_trouble_code(code: str) -> bool:
+    if code in ADM_CID_TAMPER_CODES:
+        return True
+    return (
+        code.isdigit()
+        and ADM_CID_TROUBLE_CODE_MIN <= int(code) <= ADM_CID_TROUBLE_CODE_MAX
+        and code not in ADM_CID_EVENT_ONLY_CODES
+    )
+
+
 @dataclass
 class PimaSystemState:
     """Arm state machine fed by non-zone ADM-CID events."""
@@ -62,6 +83,12 @@ class PimaSystemState:
     last_event: dict[str, Any] | None = None
     outputs: dict[str, bool] = field(default_factory=dict)
     alarm_zones: set[str] = field(default_factory=set)
+    # Active troubles keyed by "<code>_<ri>"; ``troubles_known`` turns True once
+    # a trouble event arrived, so restored troubles never override live ones.
+    troubles: dict[str, dict[str, str]] = field(default_factory=dict)
+    troubles_known: bool = False
+    bypassed_zones: set[str] = field(default_factory=set)
+    last_test_report: str | None = None
 
     @property
     def last_event_text(self) -> str | None:
@@ -95,6 +122,8 @@ class PimaSystemState:
             ATTR_LAST_EVENT_TIME: dt_util.now().isoformat(),
         }
         self.partition = event.partition or self.partition
+        self._apply_trouble(code, qualifier, ri)
+        self._apply_maintenance(code, qualifier, ri)
         self._apply(code, qualifier, ri)
         LOGGER.info(
             "PIMA system event: %s -> state=%s armed_mode=%s",
@@ -143,6 +172,50 @@ class PimaSystemState:
                 ):
                     self.state = self.armed_mode or AlarmControlPanelState.DISARMED
 
+    def _apply_trouble(self, code: str, qualifier: str, ri: str) -> None:
+        if not _is_trouble_code(code):
+            return
+        self.troubles_known = True
+        key = f"{code}_{ri}"
+        if qualifier == ADM_CID_EVENT_QUALIFIER_OPEN:
+            self.troubles.setdefault(
+                key,
+                {
+                    ATTR_TROUBLE_CODE: code,
+                    ATTR_TROUBLE_NAME: ADM_CID_TROUBLE_NAMES.get(
+                        code, f"Trouble {code}"
+                    ),
+                    ATTR_TROUBLE_RI: ri,
+                    ATTR_TROUBLE_SINCE: dt_util.now().isoformat(),
+                },
+            )
+        elif qualifier == ADM_CID_EVENT_QUALIFIER_CLOSE:
+            self.troubles.pop(key, None)
+
+    def _apply_maintenance(self, code: str, qualifier: str, ri: str) -> None:
+        if code in ADM_CID_PERIODIC_TEST_CODES:
+            self.last_test_report = dt_util.now().isoformat()
+        elif code in ADM_CID_BYPASS_CODES:
+            if qualifier == ADM_CID_EVENT_QUALIFIER_OPEN:
+                self.bypassed_zones.add(ri)
+            elif qualifier == ADM_CID_EVENT_QUALIFIER_CLOSE:
+                self.bypassed_zones.discard(ri)
+
+    def restore_troubles(
+        self, troubles: list[dict[str, str]], last_test_report: str | None
+    ) -> None:
+        """Seed troubles after a restart; live trouble events take precedence."""
+        if self.last_test_report is None:
+            self.last_test_report = last_test_report
+        if self.troubles_known:
+            return
+        for trouble in troubles:
+            code = trouble.get(ATTR_TROUBLE_CODE)
+            if code:
+                self.troubles[f"{code}_{trouble.get(ATTR_TROUBLE_RI, '')}"] = dict(
+                    trouble
+                )
+
     def _arm(self, mode: str, user: str) -> None:
         self.state = self.armed_mode = mode
         self.user = user
@@ -153,6 +226,8 @@ class PimaSystemState:
         self.armed_mode = None
         self.user = user
         self.alarm_zones.clear()
+        # The panel cancels bypasses when it is disarmed.
+        self.bypassed_zones.clear()
 
     def end_pending(self) -> bool:
         """Leave the entry delay without an alarm. Return whether it changed."""

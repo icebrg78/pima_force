@@ -9,6 +9,7 @@ import pytest
 from homeassistant.components.alarm_control_panel import AlarmControlPanelState
 from homeassistant.const import CONF_NAME, CONF_PORT
 from homeassistant.core import State
+from homeassistant.util import dt as dt_util
 from pysiaalarm.event import SIAEvent
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -303,3 +304,119 @@ async def test_restore_unknown_last_event(hass: HomeAssistant) -> None:
     mock_restore_cache(hass, [State(LAST, "unknown")])
     await _setup(hass)
     assert hass.states.get(LAST).state == "unknown"
+
+
+# --- troubles, bypass and periodic test reports --------------------------------
+
+TROUBLES = f"sensor.{DOMAIN}_{DEFAULT_LISTENING_PORT}_troubles"
+
+
+def test_trouble_starts_and_restores(freezer: FrozenDateTimeFactory) -> None:
+    """3xx troubles are tracked per code and zone until their restore."""
+    freezer.move_to("2026-11-29 10:00:00+02:00")
+    start = dt_util.now().isoformat()
+    s = run("1350 01 000", "1384 01 007", "1384 01 008", "1301 01 000")
+    assert set(s.troubles) == {"350_000", "384_007", "384_008", "301_000"}
+    assert s.troubles["384_007"] == {
+        "code": "384",
+        "name": "RF low battery",
+        "ri": "007",
+        "since": start,
+    }
+    # A repeat keeps the original start time.
+    freezer.tick(timedelta(hours=1))
+    run("1350 01 000", "3384 01 007", "3301 01 000", system=s)
+    assert set(s.troubles) == {"350_000", "384_008"}
+    assert s.troubles["350_000"]["since"] == start
+    assert s.state is None  # troubles never change the arm state
+
+
+def test_tamper_is_a_trouble_and_an_alarm() -> None:
+    """Tamper codes alarm (as before) and also show as troubles."""
+    s = run("3409 01 014", "1137 01 000", "1145 01 002")
+    assert s.state == "triggered"
+    assert s.troubles["137_000"]["name"] == "Tamper"
+    assert s.troubles["145_002"]["name"] == "Expansion module tamper"
+    run("3137 01 000", "3145 01 002", system=s)
+    assert s.troubles == {}
+    assert s.state == "armed_away"
+
+
+def test_event_only_unknown_and_other_qualifiers() -> None:
+    """One-off 3xx events are not troubles; unnamed codes get a generic name."""
+    s = run("1306 01 000", "1305 01 000", "1354 01 000", "1313 01 000")
+    assert s.troubles == {}
+    assert not s.troubles_known
+    s = run("1399 01 000", "6301 01 000")
+    assert s.troubles["399_000"]["name"] == "Trouble 399"
+    assert set(s.troubles) == {"399_000"}
+
+
+def test_bypass_and_disarm_clears_it() -> None:
+    """570-574 bypass zones; un-bypass or disarm removes them."""
+    s = run("1570 01 003", "1573 01 005", "1570 01 009", "3570 01 009", "6570 01 1")
+    assert s.bypassed_zones == {"003", "005"}
+    run("3441 01 015", system=s)
+    assert s.bypassed_zones == {"003", "005"}
+    run("1409 01 015", system=s)
+    assert s.bypassed_zones == set()
+
+
+def test_periodic_test_report(freezer: FrozenDateTimeFactory) -> None:
+    """602 records when the panel last sent its periodic test."""
+    freezer.move_to("2026-11-29 04:00:00+02:00")
+    s = run("1602 01 000")
+    assert s.last_test_report == dt_util.now().isoformat()
+    assert s.last_event_text == "1602 01 000"
+
+
+def test_restore_troubles() -> None:
+    """Restored troubles seed only before a live trouble event."""
+    stored = [{"code": "301", "name": "AC power loss", "ri": "000", "since": "x"}]
+    s = PimaSystemState()
+    s.restore_troubles([*stored, {"name": "no code"}], "t0")
+    assert set(s.troubles) == {"301_000"}
+    assert s.last_test_report == "t0"
+    s = run("3301 01 000", "1602 01 000")
+    s.restore_troubles(stored, "t0")
+    assert s.troubles == {}
+    assert s.last_test_report != "t0"
+
+
+async def test_troubles_entity(hass: HomeAssistant) -> None:
+    """The troubles sensor counts active troubles; the panel lists bypasses."""
+    entry = await _setup(hass)
+    assert hass.states.get(TROUBLES).state == "0"
+    await _send(hass, entry, "1301 01 000", "1384 01 007", "1570 01 003")
+    troubles = hass.states.get(TROUBLES)
+    assert troubles.state == "2"
+    assert [t["code"] for t in troubles.attributes["troubles"]] == ["301", "384"]
+    assert hass.states.get(PANEL).attributes["bypassed_zones"] == ["003"]
+    await _send(hass, entry, "3301 01 000", "1602 01 000")
+    troubles = hass.states.get(TROUBLES)
+    assert troubles.state == "1"
+    assert troubles.attributes["last_test_report"] is not None
+
+
+@pytest.mark.parametrize(
+    ("attributes", "expected"),
+    [
+        (
+            {
+                "troubles": [
+                    {"code": "301", "name": "AC power loss", "ri": "000", "since": "x"}
+                ],
+                "last_test_report": "2026-11-29T04:00:00+02:00",
+            },
+            "1",
+        ),
+        ({"troubles": "bogus"}, "0"),
+    ],
+)
+async def test_troubles_restore_after_restart(
+    hass: HomeAssistant, attributes: dict[str, object], expected: str
+) -> None:
+    """Active troubles survive a restart (the panel only reports changes)."""
+    mock_restore_cache(hass, [State(TROUBLES, expected, attributes)])
+    await _setup(hass)
+    assert hass.states.get(TROUBLES).state == expected

@@ -29,5 +29,8 @@ async def async_get_config_entry_diagnostics(
             "armed_mode": system.armed_mode,
             "last_event": system.last_event_text,
             "outputs": system.outputs,
+            "troubles": list(system.troubles.values()),
+            "bypassed_zones": sorted(system.bypassed_zones),
+            "last_test_report": system.last_test_report,
         }
     return data

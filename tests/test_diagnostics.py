@@ -64,6 +64,9 @@ async def test_diagnostics_loaded(
             "armed_mode": None,
             "last_event": None,
             "outputs": {},
+            "troubles": [],
+            "bypassed_zones": [],
+            "last_test_report": None,
         },
     }
 
@@ -91,6 +94,9 @@ async def test_diagnostics_port_in_use(
             "armed_mode": None,
             "last_event": None,
             "outputs": {},
+            "troubles": [],
+            "bypassed_zones": [],
+            "last_test_report": None,
         },
     }
 
